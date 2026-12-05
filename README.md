@@ -130,7 +130,19 @@ Prima viene mostrato il valore calcolato; **Applica il valore al profilo locale*
 
 ## G-code Optimizer
 
-La pagina **G-code Optimizer** accetta G-code testuale UTF-8/ASCII (`.gcode`, `.gco`, `.gc`) già generato dallo slicer, fino a **8 MiB**. Non apre archivi `.3mf`, G-code binario o template con variabili non risolte. Seleziona un profilo filamento se vuoi usare la sua portata massima registrata; la portata viene letta dal profilo, senza presumere che sia stata verificata con prove fisiche.
+La pagina **G-code Optimizer** accetta G-code testuale UTF-8/ASCII (`.gcode`, `.gco`, `.gc`) e file **`.3mf` / `.gcode.3mf` già affettati** da Bambu Studio o OrcaSlicer. I limiti predefiniti di **8 e 32 MB sono stati rimossi**, sia dall'interfaccia sia dal server. `GCODE_MAX_UPLOAD_MIB=0` (default) non impone un limite applicativo di dimensione; un valore positivo configura facoltativamente un unico limite, in MiB, per entrambi i formati. Il server restituisce la configurazione effettiva in `/api/gcode/limits` e la dashboard la rispetta. Non vengono supportati G-code binario o template non risolti.
+
+Seleziona un profilo filamento se vuoi usare la sua portata massima registrata; la portata viene letta dal profilo, senza presumere che sia stata verificata con prove fisiche.
+
+### Archivi 3MF
+
+Alla selezione del file il Companion elenca i G-code `Metadata/plate_N.gcode` contenuti nell'archivio. Se c'è un solo piatto lo seleziona automaticamente; con più piatti richiede una scelta esplicita. Un `.3mf` contenente solo geometria/progetto non viene affettato: esegui lo slicing nel tuo programma ed esporta un `.gcode.3mf`.
+
+Il download principale è un **`.gcode.3mf` aggiornato**; il pulsante **Solo G-code del piatto** permette anche di scaricare il file testuale estratto. Nell'archivio viene sostituito soltanto il G-code del piatto selezionato e il suo eventuale sidecar `.gcode.md5`: il checksum esistente viene prima verificato e poi aggiornato in formato esadecimale maiuscolo, secondo il [formato esportato da Bambu Studio](https://github.com/bambulab/BambuStudio/blob/master/src/libslic3r/Format/bbs_3mf.cpp). Se non esiste un sidecar, non viene aggiunto.
+
+Gli altri piatti, i modelli, le immagini e i file di configurazione restano invariati nel contenuto. Sono conservati ordine degli elementi, date, attributi, commenti e metadati ZIP; la ricompressione può cambiare i byte del contenitore. Se il G-code non cambia, l'archivio restituito è identico all'input. Le stime e le statistiche dello slicer restano quelle originali: un nuovo slicing sovrascrive le modifiche apportate al G-code.
+
+Non viene eseguita estrazione sul filesystem o valutazione degli XML. Il server rifiuta archivi corrotti (CRC/MD5), cifrati, firmati, con percorsi non validi, collegamenti speciali, nomi duplicati/ambigui, compressioni diverse da ZIP stored/deflate o più di 2000 elementi. Gli altri elementi vengono copiati a blocchi; l'analizzatore mantiene in memoria il G-code selezionato e i dati necessari al rapporto, quindi i file grandi richiedono risorse proporzionate. La compatibilità di stampa va verificata sullo slicer/firmware in uso: il Companion non invia l'archivio alla stampante e non avvia stampe.
 
 Le opzioni sono:
 
@@ -144,9 +156,9 @@ I blocchi condizionali Bambu `M622/M623` sono conservati senza modifiche e inval
 
 Il rapporto confronta dimensioni, movimenti analizzati/esclusi, picchi volumetrici, durata cinematica prima/dopo e modifiche alle righe (prime 200 se sono di più). Le durate sono `distanza / velocità` sui tratti noti: **non** comprendono accelerazioni, jerk, attese, limiti firmware, AMS o l'intero tempo di stampa. Tempi e avanzamenti precompilati nei commenti/M73 rimangono originali. Una riduzione teorica non è una promessa di risparmio reale.
 
-**Usa esempio dimostrativo** permette di provare il confronto senza file: l'esempio è solo per analisi e non è scaricabile come programma di stampa. Con un file reale, rivedi il rapporto prima di scaricare il G-code modificato e verifica il comportamento con una prova sulla macchina. Il Companion non carica file sulla P1S, non stampa, non ricrea pacchetti `.3mf` e non altera il firmware. Le convenzioni lineari/modali sono documentate nelle fonti [G0/G1](https://marlinfw.org/docs/gcode/G000-G001.html), [M220](https://marlinfw.org/docs/gcode/M220.html) e [M221](https://marlinfw.org/docs/gcode/M221.html); i comandi proprietari non vengono equiparati automaticamente a quelli Marlin.
+**Usa esempio dimostrativo** permette di provare il confronto senza file: l'esempio è solo per analisi e non è scaricabile come programma di stampa. Con un file reale, rivedi il rapporto prima di scaricare il risultato e verifica il comportamento con una prova sulla macchina. Il Companion non carica file sulla P1S, non stampa e non altera il firmware. Le convenzioni lineari/modali sono documentate nelle fonti [G0/G1](https://marlinfw.org/docs/gcode/G000-G001.html), [M220](https://marlinfw.org/docs/gcode/M220.html) e [M221](https://marlinfw.org/docs/gcode/M221.html); i comandi proprietari non vengono equiparati automaticamente a quelli Marlin.
 
-Profili, sessioni e analisi sono separati per sorgente (demo/numero di serie). Il database conserva profili e risultati, report con hash SHA-256 dell'input, estratti delle modifiche e testo del file di output, senza conservare una seconda copia completa dell'originale separata. Non c'è cancellazione automatica di questi dati; le ultime 100 sessioni per profilo e le ultime 20 analisi sono visibili nell'interfaccia. I backup SQLite comprendono anche questi dati.
+Profili, sessioni e analisi sono separati per sorgente (demo/numero di serie). Il database conserva profili e risultati, report con hash SHA-256 dell'input, estratti delle modifiche e file di output (testo o archivio binario), senza conservare una seconda copia completa dell'originale separata. Per i `.3mf`, il rapporto contiene anche piatto, percorso, hash del G-code ed elenco degli elementi modificati. Non c'è cancellazione automatica di questi dati; le ultime 100 sessioni per profilo e le ultime 20 analisi sono visibili nell'interfaccia. I backup SQLite comprendono anche questi dati. Le analisi testuali precedenti restano consultabili e scaricabili.
 
 ## API e sviluppo
 
@@ -174,12 +186,14 @@ Profili, sessioni e analisi sono separati per sorgente (demo/numero di serie). I
 | `POST /api/filaments/{id}/calibrations` | Prepara il piano di prova (`kind`, range, passo, metodo, condizioni) |
 | `POST /api/calibrations/{id}/result` | Registra esito, valore osservato, note e ID stampa opzionale |
 | `POST /api/calibrations/{id}/apply` | Applica un risultato valido alla revisione locale di partenza |
-| `POST /api/gcode/analyze?filename=file.gcode` | Upload raw del G-code, analisi e memorizzazione rapporto/output |
+| `GET /api/gcode/limits` | Limiti configurati; `null` indica assenza di limite applicativo in byte |
+| `POST /api/gcode/plates?filename=file.3mf` | Upload raw del 3MF per elencare i piatti già affettati e verificare i checksum |
+| `POST /api/gcode/analyze?filename=file.gcode` | Upload raw G-code/3MF, analisi e memorizzazione rapporto/output |
 | `GET /api/gcode`, `GET /api/gcode/{id}` | Elenco delle ultime 20 analisi / rapporto completo |
-| `GET /api/gcode/{id}/download` | Output testuale, solo se l'esportazione è disponibile |
+| `GET /api/gcode/{id}/download` | Output nello stesso formato dell'input; `gcode_only=true` estrae il G-code dal 3MF |
 | `GET /openapi.json` | Schema OpenAPI delle API (nessun servizio esterno per la documentazione) |
 
-Storico, CSV e statistiche accettano `state`, `q` (nome), `from_ts` (timestamp Unix incluso) e `to_ts` (escluso). Il dettaglio di una risorsa di un'altra sorgente restituisce 404. Il database viene aggiornato automaticamente alla versione 3 per aggiungere profili, sessioni e analisi G-code, conservando tabelle e dati esistenti. L'upload G-code accetta `profile_id`, `travel_speed` (mm/s), `cleanup`, `use_flow_limit` e `analysis_only`; il contenuto è il file raw, non multipart.
+Storico, CSV e statistiche accettano `state`, `q` (nome), `from_ts` (timestamp Unix incluso) e `to_ts` (escluso). Il dettaglio di una risorsa di un'altra sorgente restituisce 404. Il database viene aggiornato automaticamente alla versione 3 per aggiungere profili, sessioni e analisi G-code, conservando tabelle e dati esistenti. L'upload G-code/3MF accetta `profile_id`, `plate_id`, `travel_speed` (mm/s), `cleanup`, `use_flow_limit` e `analysis_only`; il contenuto è il file raw, non multipart. `plate_id` è obbligatorio nei contenitori multipiatto.
 
 ```sh
 source .venv/bin/activate

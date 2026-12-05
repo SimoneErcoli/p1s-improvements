@@ -30,7 +30,7 @@ def create_app(settings=None, connection_factory=None):
         finally:
             runtime.stop()
 
-    app = FastAPI(title="P1S Companion", version="0.2.0", lifespan=lifespan,
+    app = FastAPI(title="P1S Companion", version="0.2.1", lifespan=lifespan,
                   docs_url=None, redoc_url=None)
     app.add_middleware(TrustedHostMiddleware, allowed_hosts=["localhost", "127.0.0.1"])
     app.include_router(router)

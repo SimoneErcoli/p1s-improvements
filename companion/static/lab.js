@@ -73,7 +73,8 @@ $("calibration-result-form").addEventListener("submit",async event=>{event.preve
 $("calibration-apply").addEventListener("click",async()=>{if(!selectedCalibration)return;$("calibration-apply").disabled=true;try{selectedFilament=await labRequest("POST",`/api/calibrations/${selectedCalibration.id}/apply`);await window.loadFilamentLab();labFeedback("Valore applicato al profilo locale. Trasferiscilo nel tuo slicer per usarlo nelle stampe.");}catch(error){labFeedback(error.message,true);}finally{$("calibration-apply").disabled=false;}});
 if(currentSource!==null&&["filaments","optimizer"].includes(activeView))window.loadFilamentLab().catch(error=>labFeedback(error.message,true));
 
-let optimizerExample=false, optimizerRevision=0;
+let optimizerExample=false, optimizerRevision=0, optimizerArchiveReady=false;
+let optimizerLimits={text_max_bytes:null,archive_max_bytes:null};
 const optimizerExampleText="; ESEMPIO DIMOSTRATIVO - SOLO ANALISI, NON STAMPARE\nG21\nG90\nM83\nG92 X0 Y0 Z0 E0\nM104 S220\nM204 S5000\nG1 X100 F6000\nG1 Y50 F6000\nG1 X110 E5 F12000\nG1 Y60 E5\nG1 E-0.8\nM400\n";
 function optimizerFeedback(message,error=false){$("optimizer-feedback").textContent=message;$("optimizer-feedback").classList.toggle("error",error);}
 window.populateOptimizerProfiles=function(profiles){
@@ -81,32 +82,59 @@ window.populateOptimizerProfiles=function(profiles){
   for(const p of profiles){const option=node("option",`${p.name} · ${p.nozzle_diameter} mm · ${p.max_volumetric_speed==null?"portata non registrata":`${p.max_volumetric_speed} mm³/s`}`);option.value=p.id;$("optimizer-profile").append(option);}
   if(profiles.some(p=>String(p.id)===previous))$("optimizer-profile").value=previous;
 };
-window.resetOptimizer=function(){optimizerRevision++;optimizerExample=false;$("optimizer-file").value="";$("optimizer-file-name").textContent="Nessun file selezionato";$("optimizer-report").hidden=true;$("optimizer-history").replaceChildren();window.populateOptimizerProfiles([]);};
+function resetPlateSelector(){optimizerArchiveReady=false;$("optimizer-plate-label").hidden=true;$("optimizer-plate").disabled=true;$("optimizer-plate").required=false;$("optimizer-plate").replaceChildren();}
+window.resetOptimizer=function(){optimizerRevision++;optimizerExample=false;resetPlateSelector();$("optimizer-submit").disabled=false;$("optimizer-file").value="";$("optimizer-file-name").textContent="Nessun file selezionato";$("optimizer-report").hidden=true;$("optimizer-history").replaceChildren();window.populateOptimizerProfiles([]);};
 window.loadOptimizerHistory=async function(){
-  const data=await labRequest("GET","/api/gcode");const list=$("optimizer-history");list.replaceChildren();if(!data.items.length){list.append(node("p","Nessuna analisi ancora salvata."));return;}
+  const [data,limits]=await Promise.all([labRequest("GET","/api/gcode"),labRequest("GET","/api/gcode/limits")]);optimizerLimits=limits;
+  $("optimizer-upload-help").textContent=limits.text_max_bytes?`G-code e .3mf già affettati: limite configurato di ${limits.text_max_bytes/(1024*1024)} MiB.`:"G-code testuale o .3mf già affettato da Bambu Studio/OrcaSlicer, senza limite applicativo predefinito di dimensione.";
+  const list=$("optimizer-history");list.replaceChildren();if(!data.items.length){list.append(node("p","Nessuna analisi ancora salvata."));return;}
   for(const item of data.items){const button=node("button",`${item.filename} · ${item.change_count} modifiche · ${formatDate(item.created_at)}`);button.type="button";button.addEventListener("click",async()=>{const revision=++optimizerRevision;try{const report=await labRequest("GET",`/api/gcode/${item.id}`);if(revision===optimizerRevision)renderOptimizerReport(report);}catch(error){optimizerFeedback(error.message,true);}});list.append(button);}
 };
 function renderOptimizerReport(report){
   $("optimizer-report").hidden=false;$("optimizer-report-title").textContent=report.filename;
   $("optimizer-download").hidden=!report.download_available;if(report.download_available)$("optimizer-download").href=`/api/gcode/${report.id}/download`;else $("optimizer-download").removeAttribute("href");
+  const archive=report.archive;
+  $("optimizer-download").textContent=archive?"Scarica 3MF modificato ↓":"Scarica G-code modificato ↓";
+  $("optimizer-download-gcode").hidden=!archive||!report.download_available;if(archive&&report.download_available)$("optimizer-download-gcode").href=`/api/gcode/${report.id}/download?gcode_only=true`;else $("optimizer-download-gcode").removeAttribute("href");
+  $("optimizer-archive-summary").hidden=!archive;
+  if(archive)$("optimizer-archive-summary").textContent=`Piatto ${archive.plate_id} · ${archive.gcode_path} · ${archive.plate_count} piatti nel contenitore. MD5: ${archive.md5_updated?"aggiornato":archive.md5_present?"verificato, invariato":"non presente"}. Elementi modificati: ${archive.modified_entries.join(", ")||"nessuno"}.`;
   $("optimizer-report-summary").textContent=`${report.change_count} modifiche. ${report.metrics.analyzed_moves} movimenti analizzati su ${report.metrics.linear_moves}; ${report.metrics.skipped_moves} esclusi. ${report.profile?`Profilo ${report.profile.name}, revisione ${report.profile.revision}.`:"Nessun profilo filamento selezionato."}`;
   const m=report.metrics,seconds=value=>`${new Intl.NumberFormat("it-IT",{maximumFractionDigits:2}).format(value)} s`;
-  const pairs=[["Dimensione file",`${formatNumber(report.input_bytes/1024)} → ${formatNumber(report.output_bytes/1024)} KiB`],["Durata cinematica analizzata",m.analyzed_moves?`${seconds(m.motion_seconds_before)} → ${seconds(m.motion_seconds_after)}`:"Stima non disponibile"],["Picco volumetrico analizzato",`${formatNumber(m.peak_flow_before)} → ${formatNumber(m.peak_flow_after)} mm³/s`],["Feedrate duplicati rimossi",m.redundant_feedrates],["Spostamenti XY modificati",m.travel_changes],["Tratti limitati dalla portata",m.flow_caps]];
+  const pairs=[[archive?"Dimensione archivio 3MF":"Dimensione file",`${formatNumber(report.input_bytes/1024)} → ${report.output_bytes==null?"—":formatNumber(report.output_bytes/1024)} KiB`],["Durata cinematica analizzata",m.analyzed_moves?`${seconds(m.motion_seconds_before)} → ${seconds(m.motion_seconds_after)}`:"Stima non disponibile"],["Picco volumetrico analizzato",`${formatNumber(m.peak_flow_before)} → ${formatNumber(m.peak_flow_after)} mm³/s`],["Feedrate duplicati rimossi",m.redundant_feedrates],["Spostamenti XY modificati",m.travel_changes],["Tratti limitati dalla portata",m.flow_caps]];
   $("optimizer-metrics").replaceChildren(...pairs.map(([label,value])=>{const card=node("article",null,"card stat");card.append(node("span",label),node("strong",value));return card;}));
   $("optimizer-warnings").replaceChildren(...report.warnings.map(text=>node("li",text)));
   $("optimizer-change-count").textContent=report.change_count>report.changes.length?`Anteprima delle prime ${report.changes.length} modifiche su ${report.change_count}.`:report.change_count?"Tutte le modifiche sono mostrate qui.":"Nessuna modifica applicabile alle opzioni selezionate.";
   $("optimizer-changes").replaceChildren(...report.changes.map(change=>{const row=node("tr");row.append(node("td",change.line));for(const value of [change.before,change.after]){const cell=node("td"),code=node("code",value||"(riga aggiunta)");cell.append(code);row.append(cell);}row.append(node("td",change.reason));return row;}));
   $("optimizer-hash").textContent=`SHA-256 originale: ${report.input_sha256}`;
 }
-$("optimizer-file").addEventListener("change",()=>{optimizerExample=false;$("optimizer-file-name").textContent=$("optimizer-file").files[0]?.name||"Nessun file selezionato";});
-$("optimizer-example").addEventListener("click",()=>{optimizerExample=true;$("optimizer-file").value="";$("optimizer-file-name").textContent="esempio-analisi.gcode · download disabilitato";optimizerFeedback("Esempio caricato: puoi confrontare le opzioni, senza generare un file da stampare.");});
+$("optimizer-file").addEventListener("change",async()=>{
+  const revision=++optimizerRevision,source=sourceRevision,file=$("optimizer-file").files[0];optimizerExample=false;resetPlateSelector();$("optimizer-report").hidden=true;$("optimizer-submit").disabled=false;$("optimizer-file-name").textContent=file?.name||"Nessun file selezionato";optimizerFeedback("");
+  if(!file||!file.name.toLowerCase().endsWith(".3mf"))return;
+  $("optimizer-submit").disabled=true;optimizerFeedback("Lettura dei piatti del contenitore 3MF…");
+  try{
+    if(optimizerLimits.archive_max_bytes&&file.size>optimizerLimits.archive_max_bytes)throw new Error(`L'archivio .3mf supera il limite configurato di ${optimizerLimits.archive_max_bytes/(1024*1024)} MiB.`);
+    const response=await fetch(`/api/gcode/plates?${new URLSearchParams({filename:file.name})}`,{method:"POST",headers:{"Content-Type":"application/octet-stream"},body:file});
+    const data=await response.json();if(revision!==optimizerRevision||source!==sourceRevision)return;
+    if(!response.ok)throw new Error(typeof data.detail==="string"?data.detail:"Impossibile leggere l’archivio .3mf.");
+    $("optimizer-plate-label").hidden=false;$("optimizer-plate").disabled=false;$("optimizer-plate").required=true;
+    if(data.plates.length>1){const empty=node("option","Seleziona il piatto…");empty.value="";$("optimizer-plate").append(empty);}
+    for(const plate of data.plates){const option=node("option",`Piatto ${plate.id} · ${formatNumber(plate.gcode_bytes/1024)} KiB di G-code`);option.value=plate.id;$("optimizer-plate").append(option);}
+    optimizerArchiveReady=true;optimizerFeedback(`${data.plates.length} ${data.plates.length===1?"piatto disponibile":"piatti disponibili: seleziona quello da ottimizzare"}. Gli altri piatti saranno conservati.`);
+  }catch(error){if(revision===optimizerRevision)optimizerFeedback(error.message,true);}
+  finally{if(revision===optimizerRevision)$("optimizer-submit").disabled=!optimizerArchiveReady;}
+});
+$("optimizer-example").addEventListener("click",()=>{optimizerRevision++;optimizerExample=true;resetPlateSelector();$("optimizer-submit").disabled=false;$("optimizer-file").value="";$("optimizer-file-name").textContent="esempio-analisi.gcode · download disabilitato";optimizerFeedback("Esempio caricato: puoi confrontare le opzioni, senza generare un file da stampare.");});
 $("optimizer-form").addEventListener("submit",async event=>{
   event.preventDefault();const file=$("optimizer-file").files[0];if(!file&&!optimizerExample){optimizerFeedback("Seleziona un file G-code oppure l’esempio dimostrativo.",true);return;}
-  if(file&&file.size>8*1024*1024){optimizerFeedback("Il file supera il limite di 8 MiB.",true);return;}
+  const isArchive=!optimizerExample&&file.name.toLowerCase().endsWith(".3mf");
+  const limit=isArchive?optimizerLimits.archive_max_bytes:optimizerLimits.text_max_bytes;
+  if(file&&limit&&file.size>limit){optimizerFeedback(`Il file supera il limite configurato di ${limit/(1024*1024)} MiB.`,true);return;}
+  if(isArchive&&(!optimizerArchiveReady||!$("optimizer-plate").value)){optimizerFeedback("Seleziona il piatto da ottimizzare dopo la lettura dell’archivio.",true);return;}
   const revision=++optimizerRevision,source=sourceRevision;$("optimizer-submit").disabled=true;optimizerFeedback("Analisi del file in corso…");
   try{
     const params=new URLSearchParams({filename:optimizerExample?"esempio-analisi.gcode":file.name,cleanup:$("optimizer-cleanup").checked,use_flow_limit:$("optimizer-flow-limit").checked,analysis_only:optimizerExample});
     if($("optimizer-profile").value)params.set("profile_id",$("optimizer-profile").value);if($("optimizer-travel").value)params.set("travel_speed",$("optimizer-travel").value);
+    if(isArchive)params.set("plate_id",$("optimizer-plate").value);
     const response=await fetch(`/api/gcode/analyze?${params}`,{method:"POST",headers:{"Content-Type":"application/octet-stream"},body:optimizerExample?optimizerExampleText:file});
     const report=await response.json();if(source!==sourceRevision||revision!==optimizerRevision)return;
     if(!response.ok)throw new Error(typeof report.detail==="string"?report.detail:"Parametri o file non validi.");

@@ -12,13 +12,8 @@ import zipfile
 import zlib
 from contextlib import contextmanager
 
-MAX_ARCHIVE = 32 * 1024 * 1024
-MAX_GCODE = 8 * 1024 * 1024
-MAX_MEMBER = 64 * 1024 * 1024
-MAX_EXPANDED = 128 * 1024 * 1024
-MAX_OUTPUT = 64 * 1024 * 1024
 MAX_ENTRIES = 2000
-PLATE = re.compile(r"^Metadata/plate_([1-9]\d*)\.gcode$", re.I)
+PLATE = re.compile(r"^Metadata/plate_([1-9]\d{0,3})\.gcode$", re.I)
 
 
 class ThreeMFError(ValueError):
@@ -39,23 +34,14 @@ def decode_gcode(data):
     return text
 
 
-class BoundedOutput(io.BytesIO):
-    def write(self, data):
-        if self.tell() + len(data) > MAX_OUTPUT:
-            raise ThreeMFError("L'archivio risultante supera il limite di 64 MiB")
-        return super().write(data)
-
-
 @contextmanager
 def open_3mf(raw):
-    if len(raw) > MAX_ARCHIVE:
-        raise ThreeMFError("Il file .3mf supera il limite di 32 MiB")
     try:
         with zipfile.ZipFile(io.BytesIO(raw)) as archive:
             infos = archive.infolist()
             if not infos or len(infos) > MAX_ENTRIES:
                 raise ThreeMFError("Archivio vuoto o con più di 2000 elementi")
-            total, seen, by_name, plates = 0, set(), {}, {}
+            seen, by_name, plates = set(), {}, {}
             for info in infos:
                 name = info.filename
                 parts = name.rstrip("/").split("/")
@@ -77,16 +63,11 @@ def open_3mf(raw):
                     raise ThreeMFError("Gli archivi con collegamenti o file speciali non sono supportati")
                 if info.compress_type not in {zipfile.ZIP_STORED, zipfile.ZIP_DEFLATED}:
                     raise ThreeMFError("Metodo di compressione .3mf non supportato")
-                total += info.file_size
-                if info.file_size > MAX_MEMBER or total > MAX_EXPANDED:
-                    raise ThreeMFError("Archivio troppo grande dopo la decompressione (massimo 64 MiB per elemento e 128 MiB totali)")
                 match = PLATE.fullmatch(name)
                 if match and not info.is_dir():
                     number = int(match[1])
                     if number in plates:
                         raise ThreeMFError("Piatti con numerazione ambigua")
-                    if info.file_size > MAX_GCODE:
-                        raise ThreeMFError(f"Il G-code del piatto {number} supera il limite di 8 MiB")
                     plates[number] = info
             if "[content_types].xml" not in by_name:
                 raise ThreeMFError("Il file ZIP non è un contenitore .3mf riconosciuto")
@@ -99,18 +80,18 @@ def open_3mf(raw):
         raise ThreeMFError("Archivio .3mf danneggiato o non leggibile (ZIP/CRC non valido)") from None
 
 
-def read_member(archive, info, limit):
-    if info.file_size > limit:
+def read_member(archive, info, limit=None):
+    if limit is not None and info.file_size > limit:
         raise ThreeMFError("Un elemento supera il limite previsto")
     with archive.open(info) as stream:
-        data = stream.read(limit+1)
-    if len(data) > limit or len(data) != info.file_size:
+        data = stream.read(limit+1) if limit is not None else stream.read()
+    if (limit is not None and len(data) > limit) or len(data) != info.file_size:
         raise ThreeMFError("Dimensione di un elemento non valida")
     return data
 
 
 def plate_data(archive, by_name, info):
-    data = read_member(archive, info, MAX_GCODE)
+    data = read_member(archive, info)
     checksum_info = by_name.get((info.filename+".md5").casefold())
     checksum = None
     if checksum_info:
@@ -149,8 +130,6 @@ def extract_plate(raw, plate_id=None):
 
 
 def replace_plate(raw, plate_id, replacement):
-    if len(replacement) > MAX_GCODE*2:
-        raise ThreeMFError("Il G-code risultante supera il limite di 16 MiB")
     with open_3mf(raw) as (archive, by_name, plates):
         if plate_id not in plates:
             raise ThreeMFError("Piatto non presente nell'archivio")
@@ -167,7 +146,7 @@ def replace_plate(raw, plate_id, replacement):
         if checksum_info:
             match = re.fullmatch(rb"(\s*)[0-9A-Fa-f]{32}(\s*)", checksum)
             changes[checksum_info.filename] = match[1]+md5(replacement).encode("ascii")+match[2]
-        result = BoundedOutput()
+        result = io.BytesIO()
         with zipfile.ZipFile(result, "w") as target:
             target.comment = archive.comment
             for member in archive.infolist():

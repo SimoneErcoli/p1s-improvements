@@ -121,9 +121,9 @@ def test_api_report_and_download_persist_and_scope(client):
 
 
 def test_upload_limits_binary_archives_checksums_and_cross_origin(client):
-    assert client.post("/api/gcode/analyze?filename=file.3mf",content=b"PK").status_code == 415
+    assert client.post("/api/gcode/analyze?filename=file.3mf",content=b"PK").status_code == 422
     assert client.post("/api/gcode/analyze?filename=file.gcode",content=b"\0binary").status_code == 415
-    assert client.post("/api/gcode/analyze?filename=file.gcode",content=b"x"*(8*1024*1024+1)).status_code == 413
+    assert client.post("/api/gcode/analyze?filename=file.gcode",content=b"x"*(8*1024*1024+1)).status_code == 422
     assert client.post("/api/gcode/analyze?filename=file.gcode&travel_speed=501",content=SETUP).status_code == 422
     assert client.post("/api/gcode/analyze?filename=file.gcode",content=SETUP,headers={"Origin":"https://elsewhere.example"}).status_code == 403
     response=client.post("/api/gcode/analyze?filename=file.gcode",content=SETUP+"N1 G1 X10*5\n")

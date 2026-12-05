@@ -1,0 +1,20 @@
+services:
+  companion:
+    build: .
+    ports:
+      - "127.0.0.1:8000:8000"
+    env_file: .env
+    environment:
+      COMPANION_DB: /app/data/companion.sqlite3
+    volumes:
+      - companion-data:/app/data
+      - ./certs:/app/certs:ro
+    restart: unless-stopped
+    init: true
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/api/health', timeout=3)"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+volumes:
+  companion-data:

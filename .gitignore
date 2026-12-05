@@ -23,6 +23,7 @@
 # misc
 .DS_Store
 *.pem
+!companion/certs/bambu-ca.pem
 
 # debug
 npm-debug.log*
@@ -46,3 +47,12 @@ next-env.d.ts
 .eslintcache
 .turbo
 .swc
+
+# Python / Companion
+.venv/
+__pycache__/
+.pytest_cache/
+*.egg-info/
+data/
+/certs/
+*.sqlite3*

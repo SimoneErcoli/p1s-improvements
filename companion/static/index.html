@@ -1,0 +1,99 @@
+<!doctype html>
+<html lang="it">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="theme-color" content="#101510">
+  <title>P1S Companion — La tua stampa, sotto controllo</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%23c8f589'/%3E%3Cpath d='M9 23V9h14v14M12 19h8M16 9v6' fill='none' stroke='%23101510' stroke-width='2'/%3E%3C/svg%3E">
+  <link rel="stylesheet" href="/static/style.css">
+  <script src="/static/app.js" defer></script>
+</head>
+<body>
+  <aside class="sidebar">
+    <a class="brand" href="#overview" aria-label="P1S Companion, panoramica"><span class="brand-icon">p<span>1</span></span><div>Companion<small>PER BAMBU LAB P1S</small></div></a>
+    <div class="workspace-label">IL TUO WORKSPACE</div>
+    <nav aria-label="Navigazione principale">
+      <a href="#overview" class="nav-link active" data-view="overview"><span aria-hidden="true">◫</span> Panoramica</a>
+      <a href="#history" class="nav-link" data-view="history"><span aria-hidden="true">◷</span> Storico stampe</a>
+      <a href="#connection" class="nav-link" data-view="connection"><span aria-hidden="true">⌁</span> Connessione</a>
+    </nav>
+    <div class="sidebar-bottom"><span class="local-dot"></span> Tutto resta nella tua rete<small>P1S Companion · v0.1.0</small></div>
+  </aside>
+  <main>
+    <header class="topbar"><div><span class="breadcrumb">Workspace</span><span class="slash">/</span><span id="page-name">Panoramica</span></div><div class="topbar-right"><span id="mode-badge" class="pill">Caricamento</span><span class="clock" id="clock"></span></div></header>
+    <div class="content">
+      <div id="api-error" class="notice error" role="alert" hidden>Il Companion non risponde. I dati mostrati potrebbero non essere aggiornati. Nuovo tentativo automatico…</div>
+      <div id="demo-notice" class="notice" hidden><span>◈</span><div><strong>Stai esplorando la modalità demo.</strong> Telemetria e stampe sono simulate e separate dai dati reali.</div><a href="#connection">Collega la tua P1S <span aria-hidden="true">↗</span></a></div>
+      <section id="overview" class="view">
+        <div class="page-heading"><div><div class="eyebrow">IL TUO LABORATORIO, IN TEMPO REALE</div><h1>Ogni layer, sotto controllo<span>.</span></h1><p>Un punto di vista chiaro sulla tua stampante.</p></div><div class="live-label"><span class="local-dot" id="live-dot"></span><span id="live-label">In attesa di dati</span></div></div>
+        <div class="overview-grid">
+          <article class="card print-card">
+            <div class="card-top"><span class="eyebrow">STAMPANTE / 01</span><span id="connection-badge" class="pill">In attesa</span></div>
+            <div class="printer-heading"><h2>Bambu Lab P1S</h2><p>CoreXY · Volume 256 × 256 × 256 mm</p></div>
+            <div class="printer-scene" aria-hidden="true">
+              <svg viewBox="0 0 400 320" class="printer-art">
+                <defs><linearGradient id="side" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#414a42"/><stop offset="1" stop-color="#1c241e"/></linearGradient><linearGradient id="front" x1="0" y1="0" x2="0" y2="1"><stop stop-color="#313a32"/><stop offset="1" stop-color="#1d251f"/></linearGradient><linearGradient id="glass" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#15251c"/><stop offset="1" stop-color="#0c130f"/></linearGradient><pattern id="grid" width="20" height="20" patternUnits="userSpaceOnUse"><path d="M20 0H0V20" fill="none" stroke="#344135" stroke-width=".5"/></pattern></defs>
+                <ellipse cx="202" cy="288" rx="133" ry="14" fill="#070c09" opacity=".4"/>
+                <path d="M69 51L267 35 330 66 137 87Z" fill="#4c564c"/><path d="M267 35L330 66V267L268 290Z" fill="url(#side)"/>
+                <path d="M69 51L268 70V290L69 267Z" fill="url(#front)"/>
+                <path d="M84 92L252 107V264L84 247Z" fill="url(#glass)" stroke="#566155" stroke-width="1"/>
+                <path d="M92 101L243 114V235L92 220Z" fill="url(#grid)"/>
+                <path d="M98 208L224 218 242 234 114 224Z" fill="#687565"/><path d="M114 224L242 234V239L114 229Z" fill="#3b483c"/>
+                <path d="M140 183L194 187V218L140 213Z" fill="#9cce73"/><path d="M194 187L216 178V210L194 218Z" fill="#6d9d4c"/><path d="M140 183L162 174 216 178 194 187Z" fill="#c8f589"/>
+                <path d="M145 190L189 193M145 197L189 200M145 204L189 207" stroke="#6d9d4c" stroke-width="1"/>
+                <path d="M91 134L243 146M115 107V223M221 115V232" stroke="#647263" stroke-width="3"/>
+                <path d="M156 133L181 135V155L156 153Z" fill="#788775"/><path d="M165 154V171" stroke="#c8f589" stroke-width="2"/>
+                <path d="M242 170V193" stroke="#9ca89b" stroke-width="3" stroke-linecap="round"/>
+                <path d="M98 64L150 69V79L98 74Z" fill="#101810"/><path d="M103 69L128 72" stroke="#c8f589" stroke-width="2"/>
+                <path d="M274 85L317 72V106L274 118Z" fill="#141c16"/><path d="M279 89L309 80V98L279 107Z" fill="#677e5b"/>
+                <path d="M90 254L165 262" stroke="#778675" stroke-width="2"/><path d="M75 269V280L94 282V271M245 287V297L263 298V290M309 277V286L323 281V273" fill="#111912"/>
+              </svg>
+              <span class="scene-tag"><span class="local-dot"></span> LOCAL FIRST</span>
+            </div>
+            <div class="printer-footer"><span id="printer-address">Nessun servizio cloud</span><a href="#connection">Dettagli connessione ↗</a></div>
+          </article>
+          <article class="card job-card">
+            <div class="card-top"><span class="eyebrow">STAMPA CORRENTE</span><span id="state-badge" class="pill">—</span></div>
+            <div class="job-title"><span class="file-icon" aria-hidden="true">▧</span><div><h2 id="job-name">In attesa della stampante</h2><p id="job-description">La prossima stampa apparirà qui.</p></div></div>
+            <div class="progress-line"><span id="progress">—<small>%</small></span><div><span class="muted">Tempo residuo stimato</span><strong id="remaining">—</strong></div></div>
+            <progress id="progress-bar" max="100" value="0" aria-label="Avanzamento della stampa"></progress>
+            <div class="job-details"><div><span class="muted">Layer</span><strong id="layers">— / —</strong></div><div><span class="muted">Ventola pezzo</span><strong id="fan">—</strong></div><div><span class="muted">Segnale Wi-Fi</span><strong id="wifi">—</strong></div></div>
+            <div class="job-note" id="job-note"><span aria-hidden="true">ⓘ</span> Telemetria locale. Nessun comando di movimento inviato.</div>
+          </article>
+        </div>
+        <div class="temperature-grid">
+          <article class="card temperature-card"><div><span class="metric-icon" aria-hidden="true">♨</span><span>Ugello</span><small id="nozzle-target">Target —</small></div><strong id="nozzle">—<small> °C</small></strong></article>
+          <article class="card temperature-card"><div><span class="metric-icon" aria-hidden="true">▱</span><span>Piatto</span><small id="bed-target">Target —</small></div><strong id="bed">—<small> °C</small></strong></article>
+          <article class="card temperature-card"><div><span class="metric-icon" aria-hidden="true">▣</span><span>Camera</span><small>Se disponibile nel firmware</small></div><strong id="chamber">—<small> °C</small></strong></article>
+        </div>
+        <article class="card chart-card"><div class="card-top"><div><h2>Il ritmo della stampa</h2><p>Temperature osservate · ultima ora</p></div><div class="legend"><span class="nozzle-key">Ugello</span><span class="bed-key">Piatto</span></div></div><div class="chart-wrap"><svg id="temperature-chart" viewBox="0 0 1000 190" role="img" aria-label="Andamento delle temperature nell’ultima ora"></svg><p id="chart-empty" class="chart-empty">I primi campioni appariranno tra pochi secondi.</p></div><div class="chart-caption"><span>60 minuti fa</span><span>Adesso</span></div></article>
+        <div class="section-heading"><h2>Ultime stampe</h2><a href="#history">Vedi tutto lo storico ↗</a></div>
+        <div class="card table-wrap" id="recent-jobs"></div>
+      </section>
+      <section id="history" class="view" hidden>
+        <div class="page-heading"><div><div class="eyebrow">IL DIARIO DELLA TUA P1S</div><h1>Ogni stampa lascia una traccia<span>.</span></h1><p>Sessioni osservate dal Companion, conservate in SQLite.</p></div></div>
+        <div class="stats-grid"><article class="card stat"><span>Stampe osservate</span><strong id="stat-total">0</strong></article><article class="card stat"><span>Completate</span><strong id="stat-completed">0</strong></article><article class="card stat"><span>Fallite</span><strong id="stat-failed">0</strong></article><article class="card stat"><span>Tempo osservato</span><strong id="stat-time">0 min</strong></article></div>
+        <div class="section-heading"><h2>Registro stampe</h2><label class="filter">Esito <select id="history-filter" aria-label="Esito"><option value="">Tutti</option><option value="FINISH">Completate</option><option value="FAILED">Fallite</option><option value="RUNNING">In stampa</option><option value="PAUSE">In pausa</option><option value="UNKNOWN">Esito sconosciuto</option></select></label></div>
+        <div class="card table-wrap" id="history-jobs"></div><div class="pagination"><span id="history-count"></span><div><button id="previous" type="button">← Precedenti</button><button id="next" type="button">Successive →</button></div></div>
+        <p class="footnote">I tempi decorrono dal primo avvistamento della stampa. Se manca un evento conclusivo, l’esito resta sconosciuto. Le stampe avvenute con il Companion spento non vengono importate.</p>
+      </section>
+      <section id="connection" class="view" hidden>
+        <div class="page-heading"><div><div class="eyebrow">DIRETTAMENTE, NELLA TUA RETE</div><h1>La tua P1S. Il tuo Companion<span>.</span></h1><p>Connessione MQTT cifrata, senza account cloud.</p></div></div>
+        <div class="connection-grid"><article class="card setup-card"><div class="card-top"><h2>Stato della connessione</h2><span class="pill" id="setup-status">—</span></div><dl><div><dt>Modalità</dt><dd id="setup-mode">—</dd></div><div><dt>Indirizzo stampante</dt><dd id="setup-host">—</dd></div><div><dt>Trasporto</dt><dd>MQTT su TLS · porta 8883</dd></div><div><dt>Ultimo aggiornamento</dt><dd id="setup-seen">—</dd></div><div><dt>Archivio</dt><dd>SQLite · dati locali</dd></div></dl><p id="setup-error" role="status" class="setup-message">In attesa di dati.</p></article>
+        <article class="card setup-card"><span class="eyebrow">PRONTA A COLLEGARSI</span><h2>Collega la tua P1S</h2><p class="form-intro">Collega stampante e Companion alla stessa rete. Trovi questi dati nelle impostazioni della P1S o in Bambu Studio.</p>
+          <form id="connection-form">
+            <label for="printer-host">Indirizzo IP della stampante</label><input id="printer-host" name="host" type="text" placeholder="192.168.1.100" required maxlength="64" autocomplete="off" spellcheck="false"><small>L’IP privato nella tua rete locale.</small>
+            <label for="printer-serial">Numero di serie</label><input id="printer-serial" name="serial" type="text" placeholder="Numero di serie della P1S" required pattern="[A-Za-z0-9]+" maxlength="32" autocomplete="off" spellcheck="false"><small>Riporta esattamente il numero di serie, senza spazi.</small>
+            <label for="printer-code">Codice di accesso LAN</label><div class="password-field"><input id="printer-code" name="access_code" type="password" placeholder="Codice LAN della stampante" maxlength="128" autocomplete="new-password" spellcheck="false"><button id="toggle-code" type="button" aria-label="Mostra codice LAN" aria-pressed="false">Mostra</button></div><small id="code-help">Il codice viene salvato solo sul server locale.</small>
+            <div class="form-actions"><button id="connect-button" class="primary-button" type="submit">Salva e collega <span aria-hidden="true">↗</span></button><button id="demo-button" type="button">Usa demo</button></div>
+            <p id="connection-feedback" class="form-feedback" role="status" aria-live="polite"></p>
+          </form>
+          <p class="connection-tip">Abilita l’accesso LAN richiesto dal firmware della stampante. Il certificato Bambu è già incluso. Non è necessario riavviare il Companion.</p>
+        </article></div>
+      </section>
+      <footer class="page-footer"><span>Costruito per il tuo laboratorio.</span><span>Indipendente da Bambu Lab · Locale per scelta</span></footer>
+    </div>
+  </main>
+</body>
+</html>

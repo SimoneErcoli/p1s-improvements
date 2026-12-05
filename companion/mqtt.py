@@ -31,6 +31,7 @@ def tls_context(settings):
 class PrinterConnection:
     def __init__(self, settings, telemetry):
         self.settings, self.telemetry = settings, telemetry
+        self.stopping = False
         self.last_push = 0
         self.client = mqtt.Client(mqtt.CallbackAPIVersion.VERSION2,
                                   client_id=f"p1s-companion-{uuid.uuid4().hex[:12]}")
@@ -45,10 +46,12 @@ class PrinterConnection:
         self.client.on_message = self.on_message
 
     def start(self):
+        self.stopping = False
         self.client.connect_async(self.settings.host, 8883, keepalive=30)
         self.client.loop_start()
 
     def stop(self):
+        self.stopping = True
         self.client.disconnect()
         self.client.loop_stop()
 
@@ -75,7 +78,10 @@ class PrinterConnection:
         self.telemetry.connection(False, "Connessione non riuscita: verificare IP, rete LAN e certificato CA. Nuovo tentativo automatico.")
 
     def on_disconnect(self, client, userdata, flags, reason_code, properties):
-        self.telemetry.connection(False, self.telemetry.error or "Stampante disconnessa. Riconnessione automatica in corso.")
+        if self.stopping:
+            self.telemetry.connection(False, notify=False)
+        else:
+            self.telemetry.connection(False, self.telemetry.error or "Stampante disconnessa. Riconnessione automatica in corso.")
 
     def on_message(self, client, userdata, message):
         if message.topic != f"device/{self.settings.serial}/report" or message.retain:

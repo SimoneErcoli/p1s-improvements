@@ -1,4 +1,5 @@
 import copy
+import json
 import math
 import threading
 import time
@@ -35,13 +36,22 @@ class Telemetry:
         self.last_seen = None
         self.last_sample = self.last_prune = 0
         self.job = store.open_job()
+        self.alert_signature = None
+        self.stale_notified = False
 
-    def connection(self, connected, error=None):
+    def connection(self, connected, error=None, notify=True):
         with self.lock:
+            if notify and connected != self.connected:
+                self.store.event(self.clock(), "connected" if connected else "disconnected",
+                                 "Connessione alla stampante ripristinata." if connected else "Connessione alla stampante persa. Riconnessione automatica in corso.",
+                                 level="info" if connected else "warning")
+            elif notify and error and error != self.error:
+                self.store.event(self.clock(), "connection_error", error, level="warning")
             self.connected, self.error = connected, error
             # Recompose from this connection, never mix pre-disconnect deltas with new data.
             self.raw = {}
             self.last_seen = None
+            self.stale_notified = False
 
     def ingest(self, message):
         delta = message.get("print") if isinstance(message, dict) else None
@@ -56,7 +66,16 @@ class Telemetry:
                     self.raw.pop(key, None)
             merge(self.raw, delta)
             self.last_seen = now
+            if self.stale_notified:
+                self.store.event(now, "telemetry_restored", "La telemetria è tornata ad aggiornarsi.")
+                self.stale_notified = False
             self._track_job(now)
+            error = int(number(self.raw.get("print_error"), 0))
+            hms = self.raw.get("hms") or []
+            signature = json.dumps([error, hms], sort_keys=True)
+            if (error or hms) and signature != self.alert_signature:
+                self.store.event(now, "printer_error", f"Errore stampante {error}. Controlla il display della P1S." if error else "Nuove segnalazioni HMS: controlla il display della P1S.", level="error", job_id=self.job["id"] if self.job else None)
+            self.alert_signature = signature
             if now - self.last_sample >= self.sample_seconds:
                 self.store.sample(now, self._normalized())
                 self.last_sample = now
@@ -97,15 +116,22 @@ class Telemetry:
             if state == "IDLE" or changed:
                 self.store.update_job(self.job["id"], "UNKNOWN", self.job["updated_at"],
                                       self.job["progress"], self.job["error"], ended=True)
+                self.store.event(now, "job_unknown", "La stampa precedente è terminata senza un esito osservabile.", level="warning", job_id=self.job["id"], dedupe=f"job:{self.job['id']}:UNKNOWN")
                 self.job = None
         if not self.job and state in ACTIVE:
             job_id = self.store.start_job(identity, name, state, now, progress, error)
-            self.job = {"id": job_id, "identity": identity, "updated_at": now, "progress": progress, "error": error}
+            self.job = {"id": job_id, "identity": identity, "updated_at": now, "progress": progress, "error": error, "state": None}
         if self.job and state in ACTIVE | TERMINAL:
+            if state != self.job.get("state") and state in {"FINISH", "FAILED", "PAUSE"}:
+                kind, text, level = {"FINISH": ("print_finished", "Stampa completata", "success"),
+                                     "FAILED": ("print_failed", "Stampa fallita", "error"),
+                                     "PAUSE": ("print_paused", "Stampa in pausa", "warning")}[state]
+                self.store.event(now, kind, f"{text}: {name}.", level, self.job["id"],
+                                 f"job:{self.job['id']}:{state}" if state in TERMINAL else None)
             self.store.update_job(self.job["id"], state, now, progress, error, ended=state in TERMINAL,
                                   name=name if name != "Stampa senza nome" else None,
                                   identity=identity if identity != "unknown" else None)
-            self.job.update(updated_at=now, progress=progress, error=error)
+            self.job.update(updated_at=now, progress=progress, error=error, state=state)
             if identity != "unknown":
                 self.job["identity"] = identity
             if state in TERMINAL:
@@ -134,6 +160,9 @@ class Telemetry:
 
     def snapshot(self):
         with self.lock:
+            if self.connected and self.last_seen is not None and self.clock() - self.last_seen > 45 and not self.stale_notified:
+                self.store.event(self.clock(), "telemetry_stale", "Nessuna telemetria da oltre 45 secondi. I dati mostrati non sono aggiornati.", level="warning")
+                self.stale_notified = True
             return {"connected": self.connected, "error": self.error, "last_seen": self.last_seen,
                     "stale": self.last_seen is None or self.clock() - self.last_seen > 45,
                     "telemetry": self._normalized()}

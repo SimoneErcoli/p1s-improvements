@@ -2,7 +2,7 @@ import time
 from contextlib import asynccontextmanager
 from pathlib import Path
 
-from fastapi import FastAPI, Query
+from fastapi import Depends, FastAPI, Query
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
@@ -10,6 +10,9 @@ from starlette.middleware.trustedhost import TrustedHostMiddleware
 
 from .config import Settings
 from .connection_api import router
+from .features import history_filters, router as features_router
+from .lab_api import router as lab_router
+from .optimizer_api import router as optimizer_router
 from .runtime import Runtime
 
 STATIC = Path(__file__).parent / "static"
@@ -27,10 +30,13 @@ def create_app(settings=None, connection_factory=None):
         finally:
             runtime.stop()
 
-    app = FastAPI(title="P1S Companion", version="0.1.0", lifespan=lifespan,
+    app = FastAPI(title="P1S Companion", version="0.2.0", lifespan=lifespan,
                   docs_url=None, redoc_url=None)
     app.add_middleware(TrustedHostMiddleware, allowed_hosts=["localhost", "127.0.0.1"])
     app.include_router(router)
+    app.include_router(features_router)
+    app.include_router(lab_router)
+    app.include_router(optimizer_router)
 
     @app.exception_handler(RequestValidationError)
     async def validation_error(request, exc):
@@ -44,6 +50,7 @@ def create_app(settings=None, connection_factory=None):
         response = await call_next(request)
         response.headers["X-Content-Type-Options"] = "nosniff"
         response.headers["Referrer-Policy"] = "no-referrer"
+        response.headers["Cross-Origin-Resource-Policy"] = "same-origin"
         response.headers["Content-Security-Policy"] = "default-src 'self'; style-src 'self'; script-src 'self'; img-src 'self' data:; connect-src 'self'; frame-ancestors 'none'"
         response.headers["Cache-Control"] = "no-store"
         return response
@@ -65,10 +72,10 @@ def create_app(settings=None, connection_factory=None):
 
     @app.get("/api/jobs")
     def jobs(limit: int = Query(20, ge=1, le=100), offset: int = Query(0, ge=0),
-             state: str | None = Query(None, pattern="^(PREPARE|RUNNING|PAUSE|SLICING|FINISH|FAILED|UNKNOWN)$")):
+             filters=Depends(history_filters)):
         runtime = app.state.runtime
         with runtime.lock:
-            return runtime.store.history(limit, offset, state)
+            return runtime.store.history(limit, offset, **filters)
 
     @app.get("/api/telemetry")
     def telemetry(minutes: int = Query(60, ge=1, le=120)):

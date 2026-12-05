@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "p1s-companion"
-version = "0.1.0"
+version = "0.2.0"
 description = "Companion locale per Bambu Lab P1S: telemetria MQTT e storico SQLite"
 requires-python = ">=3.11"
 dependencies = [

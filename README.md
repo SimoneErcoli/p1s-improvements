@@ -2,7 +2,7 @@
 
 Companion locale per **Bambu Lab P1S**: connessione MQTT su TLS, dashboard in italiano e storico persistente delle stampe. Backend FastAPI, archivio SQLite, interfaccia HTML/CSS/JavaScript senza build né dipendenze esterne nel browser.
 
-Questa prima versione osserva la stampante; l'unico messaggio pubblicato è la richiesta iniziale di stato completo `pushing.pushall`, limitata a una ogni cinque minuti anche durante le riconnessioni. Non invia G-code, non avvia o interrompe stampe e non modifica il firmware.
+Il Companion osserva la stampante; l'unico messaggio MQTT pubblicato è la richiesta iniziale di stato completo `pushing.pushall`, limitata a una ogni cinque minuti durante le riconnessioni automatiche. Non invia G-code, non avvia o interrompe stampe e non modifica il firmware. La telecamera usa una connessione TLS separata sulla porta 6000, aperta quando avvii l'anteprima.
 
 ## Avvio rapido — demo
 
@@ -83,6 +83,71 @@ Una stampa già in corso all'avvio viene registrata dal primo dato osservato; un
 
 SQLite usa WAL. Per un backup coerente usa la funzione backup di SQLite o ferma il Companion prima di copiare il database (considerando anche gli eventuali file `-wal` e `-shm`).
 
+## Statistiche, dettagli e CSV
+
+Nella pagina **Storico stampe** puoi cercare per nome, selezionare un esito e filtrare per giorno iniziale/finale (incluso). I giorni vengono interpretati nel fuso orario del browser. Tutti i contatori e il CSV rispettano gli stessi filtri.
+
+Le statistiche includono stampe osservate, completate e fallite, tempo osservato, durata media delle stampe completate e percentuale di successo **solo sugli esiti noti** (`FINISH` e `FAILED`). Esiti sconosciuti e sessioni attive non sono conteggiati nel denominatore della percentuale; senza esiti noti viene mostrato `—`.
+
+Premi il nome di una stampa per aprire il dettaglio: stato, tempi osservati, avanzamento, eventuale codice errore, temperature minime/massime e grafico dei campioni ancora conservati. Lo storico delle stampe resta disponibile anche quando i relativi campioni sono scaduti. Per stampe lunghe il grafico viene ridotto a circa 720 punti distribuiti sull'intero intervallo; le statistiche delle temperature usano tutti i campioni conservati.
+
+**Esporta CSV** scarica tutte le righe corrispondenti ai filtri, senza il limite di pagina. Il file usa UTF-8 con BOM, separatore `;` e date ISO in UTC. I nomi che potrebbero essere interpretati come formule da un foglio di calcolo vengono protetti con un apostrofo iniziale.
+
+## Notifiche nella dashboard
+
+La pagina **Notifiche** conserva gli ultimi eventi consultabili (fino a 50 per visualizzazione), con contatore dei non letti e filtro dedicato. **Segna tutte come lette** agisce sugli eventi fino all'ultimo ricevuto dalla dashboard, senza marcare come letti eventi successivi. Lo stato letto/non letto è condiviso fra le finestre del Companion e resta in SQLite dopo un riavvio.
+
+Gli eventi includono completamento, fallimento e pausa di una stampa, nuovi errori/HMS, perdita e ripristino della connessione e telemetria ferma da più di 45 secondi. Messaggi MQTT ripetuti non generano notifiche ripetute della stessa transizione. Le nuove notifiche compaiono anche come messaggi temporanei mentre la dashboard è aperta; non vengono richiesti permessi del browser né inviate notifiche del sistema operativo, email o messaggi esterni. Gli eventi sono separati per stampante e demo e vengono raccolti solo quando il Companion è attivo.
+
+## Telecamera della P1S
+
+In **Panoramica**, premi **Avvia anteprima** nella scheda della telecamera. Il server si collega all'IP già configurato, sulla porta **TCP 6000**, con lo stesso codice LAN e verifica di CA/numero di serie usata per MQTT. Non serve inserire credenziali nel browser o installare FFmpeg.
+
+La telecamera originale P1S è dichiarata a [1280 × 720, 0,5 fps](https://store.bblcdn.com/s5/default/78c105c0c92642a99e64b4b0b0f3ca6a.pdf), circa un'immagine ogni due secondi. La dashboard usa un **flusso MJPEG diretto**: ogni fotogramma disponibile viene inviato subito al browser, senza il precedente aggiornamento a intervalli di tre secondi. La scheda mostra gli FPS effettivamente ricevuti, misurati sugli ultimi 30 fotogrammi. Il Companion non aumenta la frequenza prodotta dalla telecamera e non genera fotogrammi interpolati.
+
+Un solo collegamento alla stampante viene condiviso fra le finestre del Companion. Le immagini restano esclusivamente in memoria (un fotogramma), senza registrazioni o archivio su disco; un browser lento riceve il fotogramma più recente senza accumulare quelli precedenti. Il flusso al browser si chiude quando cambi pagina; dopo 20 secondi senza immagini vengono segnalate come non aggiornate. Le riconnessioni alla stampante sono automatiche. Se usi un reverse proxy, disabilita il buffering per `/api/camera/stream` (la risposta include già `X-Accel-Buffering: no`).
+
+**Arresta** chiude il collegamento. L'anteprima si arresta anche quando cambi stampante/modalità o riavvii il Companion; dopo il riavvio va avviata nuovamente. Se non arrivano immagini, verifica la porta 6000 e le opzioni LAN del firmware. In demo viene mostrata un'illustrazione esplicitamente marcata come simulata, senza aprire collegamenti a una stampante.
+
+Il protocollo è descritto in [OpenBambuAPI — Video, A1/P1](https://github.com/Doridian/OpenBambuAPI/blob/main/video.md#a1-and-p1). Questa integrazione riguarda la telecamera originale P1S; RTSPS dei modelli X1/P2/H2 non è incluso.
+
+## Smart Filament Calibration
+
+La pagina **Filamenti** conserva profili per marca, materiale/lotto, diametro filamento, ugello, piatto e condizioni di prova. Inserisci il range di temperatura dell'etichetta: il valore scelto deve rientrarvi e non può superare 300 °C; il piatto è limitato a 100 °C. Un profilo appena creato contiene valori iniziali, non una certificazione del materiale.
+
+Il percorso prepara **piani di calibrazione** da generare e stampare in OrcaSlicer. Il Companion non genera modelli STL/3MF né avvia automaticamente test fisici. Le istruzioni e i valori del piano restano associati alla revisione del profilo usato:
+
+- **Temperatura**: range del produttore, selezione del campione con il miglior compromesso osservato.
+- **Rapporto di flusso**: YOLO usa `rapporto precedente + modificatore`; Pass 1 e Pass 2 usano `rapporto precedente × (100 + modificatore) / 100`. I metodi sono espliciti e non intercambiabili.
+- **Pressure advance**: piano dei K da confrontare; registra il valore osservato sul test del tuo slicer.
+- **Portata volumetrica**: individua la prima portata difettosa, poi il Companion propone un limite inferiore del margine scelto (default 10%). Esempio: primi difetti a 20 mm³/s → limite proposto 18 mm³/s. Se tutti i campioni riescono, estendi il piano e ripeti: il limite non è stato ancora individuato.
+
+Inizia da una temperatura adatta e ripeti le prove dopo cambi importanti di ugello, temperatura, essiccazione o processo. La sequenza guidata è una traccia operativa: segui anche la [guida di calibrazione OrcaSlicer](https://github.com/OrcaSlicer/OrcaSlicer/wiki/calibration_guide) e le indicazioni del produttore del filamento. Le istruzioni specifiche rimandano alle pagine ufficiali per [temperatura](https://github.com/OrcaSlicer/OrcaSlicer/wiki/temp_calib), [flow ratio](https://github.com/OrcaSlicer/OrcaSlicer/wiki/flow_ratio_calib), [pressure advance](https://github.com/OrcaSlicer/OrcaSlicer/wiki/pressure_advance_calib) e [portata](https://github.com/OrcaSlicer/OrcaSlicer/wiki/volumetric_speed_calib).
+
+Per ogni sessione scegli **Valore individuato** oppure **Prova non conclusiva/fallita**, aggiungi note ed eventualmente l'ID di una stampa osservata. Il risultato è valutato dall'utente, non dalla telecamera o da un algoritmo di visione. La registrazione è immutabile: per correggere un risultato crea una nuova sessione, preservando la traccia delle prove.
+
+Prima viene mostrato il valore calcolato; **Applica il valore al profilo locale** aggiorna il profilo in una transazione. Una revisione diversa da quella del test blocca l'applicazione, così un vecchio risultato non viene trasferito automaticamente a condizioni cambiate. L'azione non scrive nella P1S o nello slicer: trasferisci manualmente i valori al preset e il K nel controllo flow dynamics previsto dal tuo programma. **Esporta profilo JSON** salva profilo e sessioni per consultazione/backup; il file non è un preset direttamente importabile in OrcaSlicer o Bambu Studio.
+
+## G-code Optimizer
+
+La pagina **G-code Optimizer** accetta G-code testuale UTF-8/ASCII (`.gcode`, `.gco`, `.gc`) già generato dallo slicer, fino a **8 MiB**. Non apre archivi `.3mf`, G-code binario o template con variabili non risolte. Seleziona un profilo filamento se vuoi usare la sua portata massima registrata; la portata viene letta dal profilo, senza presumere che sia stata verificata con prove fisiche.
+
+Le opzioni sono:
+
+1. **Pulizia dei feedrate duplicati** (predefinita): rimuove parametri `F` che ripetono lo stato modale noto. Può ridurre la dimensione del file; non implica una riduzione dei tempi.
+2. **Velocità spostamenti XY** (vuota per impostazione predefinita): imposta la velocità richiesta sui soli movimenti lineari XY senza estrusione/retrazione né variazione Z, con coordinate e modalità note. È limitata a 500 mm/s e agli eventuali limiti X/Y `M203` del file; considera il moltiplicatore `M220` semplice. Può accelerare o rallentare i tratti rispetto al file di partenza.
+3. **Limite volumetrico dal profilo**: abbassa il feedrate degli spostamenti XY in estrusione che superano la portata registrata. Usa diametro filamento, delta E e moltiplicatori `M220`/`M221` semplici. Non modifica la quantità estrusa e può aumentare la durata in favore della regolarità di estrusione.
+
+Il motore mantiene coordinate, valori E, ordine dei movimenti, temperature, ventole, accelerazioni e sequenze macchina. Dopo una variazione F ripristina il feedrate originale prima dei movimenti che non devono ereditarla o delle barriere non interpretabili. Riconosce `G90/G91`, `M82/M83` e `G92`; assume millimetri in assenza di `G20`, coerentemente con l'uso P1S. Lo stato iniziale di coordinate e modalità non viene inventato: i tratti non ricostruibili sono esclusi.
+
+I blocchi condizionali Bambu `M622/M623` sono conservati senza modifiche e invalidano lo stato; i comandi opachi vengono preservati e segnalati. Archi, unità in pollici, estrusione volumetrica `M200` e altre modalità non supportate disabilitano le modifiche di velocità. Le stime non vengono prodotte con unità/E non interpretabili. File numerati/con checksum, template non risolti e blocchi condizionali non chiusi bloccano l'esportazione. Questo è un post-processore conservativo di feedrate, non uno slicer o una simulazione completa del firmware Bambu.
+
+Il rapporto confronta dimensioni, movimenti analizzati/esclusi, picchi volumetrici, durata cinematica prima/dopo e modifiche alle righe (prime 200 se sono di più). Le durate sono `distanza / velocità` sui tratti noti: **non** comprendono accelerazioni, jerk, attese, limiti firmware, AMS o l'intero tempo di stampa. Tempi e avanzamenti precompilati nei commenti/M73 rimangono originali. Una riduzione teorica non è una promessa di risparmio reale.
+
+**Usa esempio dimostrativo** permette di provare il confronto senza file: l'esempio è solo per analisi e non è scaricabile come programma di stampa. Con un file reale, rivedi il rapporto prima di scaricare il G-code modificato e verifica il comportamento con una prova sulla macchina. Il Companion non carica file sulla P1S, non stampa, non ricrea pacchetti `.3mf` e non altera il firmware. Le convenzioni lineari/modali sono documentate nelle fonti [G0/G1](https://marlinfw.org/docs/gcode/G000-G001.html), [M220](https://marlinfw.org/docs/gcode/M220.html) e [M221](https://marlinfw.org/docs/gcode/M221.html); i comandi proprietari non vengono equiparati automaticamente a quelli Marlin.
+
+Profili, sessioni e analisi sono separati per sorgente (demo/numero di serie). Il database conserva profili e risultati, report con hash SHA-256 dell'input, estratti delle modifiche e testo del file di output, senza conservare una seconda copia completa dell'originale separata. Non c'è cancellazione automatica di questi dati; le ultime 100 sessioni per profilo e le ultime 20 analisi sono visibili nell'interfaccia. I backup SQLite comprendono anche questi dati.
+
 ## API e sviluppo
 
 | Endpoint | Contenuto |
@@ -90,11 +155,31 @@ SQLite usa WAL. Per un backup coerente usa la funzione backup di SQLite o ferma 
 | `GET /api/health` | Stato del servizio e della telemetria; HTTP 200 indica il servizio attivo anche se la stampante è offline |
 | `GET /api/status` | Ultima telemetria, modalità, connessione e contatori |
 | `GET /api/jobs?limit=20&offset=0&state=FINISH` | Storico paginato; filtro stato opzionale |
+| `GET /api/jobs.csv` | Esportazione di tutte le stampe filtrate, in CSV |
+| `GET /api/stats` | Statistiche sugli stessi filtri dello storico |
+| `GET /api/jobs/{id}` | Dettaglio stampa, statistiche temperature e campioni conservati |
 | `GET /api/telemetry?minutes=60` | Campioni recenti, massimo 720, finestra da 1 a 120 minuti |
 | `GET /api/connection` | IP, numero di serie e presenza del codice salvato, senza codice |
 | `POST /api/connection` | Salva `host`, `serial`, `access_code` e avvia il collegamento; codice vuoto riutilizza quello salvato per lo stesso seriale |
 | `POST /api/connection/demo` | Interrompe il collegamento reale e attiva la demo |
+| `GET /api/events?unread_only=true` | Eventi della sorgente attiva e totale non letti |
+| `POST /api/events/read` | Marca letti gli eventi fino a `through_id` incluso |
+| `GET /api/camera/status` | Stato e data dell'ultima immagine ricevuta |
+| `POST /api/camera/start`, `POST /api/camera/stop` | Avvio/arresto dell'anteprima locale |
+| `GET /api/camera/frame` | Ultima immagine recente; 503 se non disponibile |
+| `GET /api/camera/stream` | Flusso MJPEG dei nuovi fotogrammi della camera reale, senza intervalli di polling |
+| `GET/POST /api/filaments` | Elenco/creazione profili della sorgente attiva |
+| `GET/PUT /api/filaments/{id}` | Profilo con sessioni / modifica con `revision` obbligatoria |
+| `GET /api/filaments/{id}/export` | Archivio JSON di profilo e sessioni |
+| `POST /api/filaments/{id}/calibrations` | Prepara il piano di prova (`kind`, range, passo, metodo, condizioni) |
+| `POST /api/calibrations/{id}/result` | Registra esito, valore osservato, note e ID stampa opzionale |
+| `POST /api/calibrations/{id}/apply` | Applica un risultato valido alla revisione locale di partenza |
+| `POST /api/gcode/analyze?filename=file.gcode` | Upload raw del G-code, analisi e memorizzazione rapporto/output |
+| `GET /api/gcode`, `GET /api/gcode/{id}` | Elenco delle ultime 20 analisi / rapporto completo |
+| `GET /api/gcode/{id}/download` | Output testuale, solo se l'esportazione è disponibile |
 | `GET /openapi.json` | Schema OpenAPI delle API (nessun servizio esterno per la documentazione) |
+
+Storico, CSV e statistiche accettano `state`, `q` (nome), `from_ts` (timestamp Unix incluso) e `to_ts` (escluso). Il dettaglio di una risorsa di un'altra sorgente restituisce 404. Il database viene aggiornato automaticamente alla versione 3 per aggiungere profili, sessioni e analisi G-code, conservando tabelle e dati esistenti. L'upload G-code accetta `profile_id`, `travel_speed` (mm/s), `cleanup`, `use_flow_limit` e `analysis_only`; il contenuto è il file raw, non multipart.
 
 ```sh
 source .venv/bin/activate
@@ -103,7 +188,7 @@ python -m pytest -q
 node --check companion/static/app.js
 ```
 
-I test verificano delta MQTT, riconnessioni, deduplicazione, ripresa dopo riavvio, esiti sconosciuti, isolamento dei dati, conservazione, API e identità TLS, oltre alla configurazione da interfaccia, protezione del codice, cambio modalità e ripristino in caso di errore. I test non richiedono la stampante né una connessione cloud.
+I test verificano delta MQTT, riconnessioni, deduplicazione, ripresa dopo riavvio, esiti sconosciuti, isolamento dei dati, conservazione, API e identità TLS, oltre alla configurazione da interfaccia, protezione del codice, cambio modalità e ripristino in caso di errore. Includono filtri, CSV e protezione dalle formule, statistiche, dettagli e riduzione dei campioni, eventi letti/non letti, pacchetti telecamera frammentati, limiti dei fotogrammi ed errori TLS. Per il laboratorio verificano formule YOLO/Pass 1/Pass 2, margini, limiti, revisioni e applicazioni atomiche; per il G-code, modalità assolute/relative, G92, ripristini F, moltiplicatori, limiti volumetrici, barriere, file non supportati e upload/download. I test non richiedono la stampante né una connessione cloud e non certificano la qualità delle stampe: servono prove fisiche sui materiali e sul firmware in uso.
 
 Struttura: `companion/mqtt.py` gestisce il trasporto, `telemetry.py` ricompone lo stato e segue le stampe, `store.py` persiste i dati, `app.py` espone API e interfaccia, `static/` contiene la dashboard. `requirements.lock` fissa le dipendenze runtime risolte per questa versione.
 
@@ -111,4 +196,4 @@ Struttura: `companion/mqtt.py` gestisce il trasporto, `telemetry.py` ricompone l
 
 Il trasporto si basa sulla documentazione community [OpenBambuAPI — MQTT](https://github.com/Doridian/OpenBambuAPI/blob/main/mqtt.md), sulle [indicazioni TLS](https://github.com/Doridian/OpenBambuAPI/blob/main/tls.md) e sul client [Eclipse Paho MQTT](https://eclipse.dev/paho/files/paho.mqtt.python/html/client.html). Non viene importato codice da ha-bambulab.
 
-Possibili estensioni successive: profili filamento, esportazione dello storico, integrazione camera e rilevamento anomalie. FTPS, video, ottimizzazione G-code e comandi di controllo non fanno parte di questa prima versione. Progetto indipendente, non affiliato a Bambu Lab.
+Possibili estensioni successive: generazione diretta dei modelli di test, importazione di preset slicer e rilevamento anomalie. FTPS, registrazione video, valutazione AI dei campioni, riscrittura dei percorsi G-code e comandi di controllo della macchina non fanno parte di questa versione. Progetto indipendente, non affiliato a Bambu Lab.

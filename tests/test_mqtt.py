@@ -12,6 +12,7 @@ def connection():
     c.settings = SimpleNamespace(serial="ABC123")
     c.telemetry = Mock()
     c.last_push = 0
+    c.stopping = False
     return c
 
 
@@ -58,3 +59,10 @@ def test_tls_checks_printer_serial_instead_of_ip():
     with patch.object(ssl.SSLContext, "wrap_socket", return_value="wrapped") as wrap:
         assert context.wrap_socket("socket", server_hostname="192.168.1.20", do_handshake_on_connect=False) == "wrapped"
         assert wrap.call_args.kwargs["server_hostname"] == "ABC123"
+
+
+def test_intentional_shutdown_does_not_report_lost_connection():
+    c = connection()
+    c.stopping = True
+    c.on_disconnect(None,None,None,None,None)
+    c.telemetry.connection.assert_called_once_with(False,notify=False)

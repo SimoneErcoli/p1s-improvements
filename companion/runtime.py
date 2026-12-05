@@ -5,6 +5,7 @@ import threading
 from dataclasses import replace
 
 from .config import BUNDLED_CA
+from .camera import CameraPreview
 from .demo import DemoConnection
 from .mqtt import PrinterConnection, tls_context
 from .store import Store
@@ -53,6 +54,7 @@ class Runtime:
             connection.stop()
             raise
         self.settings, self.store, self.telemetry, self.connection = settings, store, telemetry, connection
+        self.camera = CameraPreview(settings)
 
     def _persist(self, mode, printer):
         self.config_path.parent.mkdir(parents=True, exist_ok=True)
@@ -76,6 +78,7 @@ class Runtime:
                 tls_context(target)  # Reject a bad CA before interrupting the existing collector.
             old_settings, old_printer = self.settings, self.saved_printer
             self._persist(mode, saved_printer)  # Disk errors leave the current connection intact.
+            self.camera.stop()
             self.connection.stop()
             try:
                 self._activate(target)
@@ -91,4 +94,5 @@ class Runtime:
 
     def stop(self):
         with self.lock:
+            self.camera.stop()
             self.connection.stop()
